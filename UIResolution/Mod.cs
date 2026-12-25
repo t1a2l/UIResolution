@@ -220,14 +220,13 @@ namespace UIResolution
 
 
             success &= Patch_CameraController_UpdateFreeCamera();
-            success &= Patch_UIComponent_AttachUIComponent();
+            success &= Patch_UIComponent_AttachUIComponentPrefix();
+            success &= Patch_UIComponent_AttachUIComponentPostfix();
 
 
             success &= Patch_OptionsGraphicsPanel_OnApplyGraphics();
             success &= Patch_OptionsGraphicsPanel_SetSavedResolutionSettings();
             success &= Patch_OptionsGraphicsPanel_Awake();
-
-            success &= Patch_UniqueFactoryWorldInfoPanel_UpdateBindingsPostfix();
 
             return success;
         }
@@ -257,7 +256,12 @@ namespace UIResolution
         {
             return AddPostfix(typeof(Patcher), nameof(Patcher.UpdateFreeCameraPostfix), typeof(CameraController), "UpdateFreeCamera");
         }
-        private bool Patch_UIComponent_AttachUIComponent()
+        private bool Patch_UIComponent_AttachUIComponentPrefix()
+        {
+            return AddPrefix(typeof(Patcher), nameof(Patcher.AttachUIComponentPrefix), typeof(UIComponent), nameof(UIComponent.AttachUIComponent));
+        }
+
+        private bool Patch_UIComponent_AttachUIComponentPostfix()
         {
             return AddPostfix(typeof(Patcher), nameof(Patcher.AttachUIComponentPostfix), typeof(UIComponent), nameof(UIComponent.AttachUIComponent));
         }
@@ -273,10 +277,6 @@ namespace UIResolution
         private bool Patch_OptionsGraphicsPanel_Awake()
         {
             return AddPostfix(typeof(Patcher), nameof(Patcher.AwakePostfix), typeof(OptionsGraphicsPanel), "Awake");
-        }
-        private bool Patch_UniqueFactoryWorldInfoPanel_UpdateBindingsPostfix()
-        {
-            return AddPostfix(typeof(Patcher), nameof(Patcher.UpdateBindingsPostfix), typeof(UniqueFactoryWorldInfoPanel), "UpdateBindings");
         }
 
         public static void SetViewSize(UIView view, int width, int height)
@@ -460,9 +460,30 @@ namespace UIResolution
             }
         }
 
-        public static void AttachUIComponentPostfix(UIComponent __result)
+        // New template copies are laid out for a 1080 high UI and are inactive without a parent until they are attached.
+        // Attaching activates them, and auto layout panels then store their anchor margins from the current positions,
+        // so the positions have to be scaled before that. Scaling afterwards keeps the wrong margins.
+        public static void AttachUIComponentPrefix(UIComponent __instance, GameObject go, out bool __state)
         {
-            if (__result.GetUIView() is UIView view)
+            __state = false;
+
+            if (go.activeSelf || go.transform.parent != null || __instance.GetUIView() is not UIView view)
+                return;
+
+            var scale = 1080f / view.fixedHeight;
+
+            foreach (var component in go.GetComponentsInChildren<UIComponent>(true))
+            {
+                if (component.gameObject != go)
+                    component.transform.localPosition *= scale;
+            }
+
+            __state = true;
+        }
+
+        public static void AttachUIComponentPostfix(UIComponent __result, bool __state)
+        {
+            if (!__state && __result.GetUIView() is UIView view)
             {
                 var previousResolution = new Vector2(1920, 1080);
                 var currentResolution = new Vector2(view.fixedWidth, view.fixedHeight);
@@ -510,44 +531,5 @@ namespace UIResolution
             if (__instance.Find<UIPanel>("DisplaySettings") is UIPanel displaySettings)
                 Mod.AddScale(displaySettings);
         }
-
-        public static void UpdateBindingsPostfix(UniqueFactoryWorldInfoPanel __instance, ref InstanceID ___m_InstanceID, ref UITemplateList<UIPanel> ___m_inputs)
-        {
-            UniqueFactoryAI uniqueFactoryAI = Singleton<BuildingManager>.instance.m_buildings.m_buffer[___m_InstanceID.Building].Info.m_buildingAI as UniqueFactoryAI;
-            var m_inputResourceCount = GetInputResourceCount(uniqueFactoryAI);
-            for (int i = 0; i < m_inputResourceCount; i++)
-            {
-                UIPanel LayoutPanel = ___m_inputs.items[i].Find<UIPanel>("LayoutPanel");
-                LayoutPanel.relativePosition = Vector3.zero;
-                UISprite uISprite = ___m_inputs.items[i].Find<UISprite>("ResourceIcon");
-                var sprite_x = uISprite.relativePosition.x;
-                uISprite.relativePosition = new Vector2 (sprite_x, 3f);
-                UILabel uILabel = ___m_inputs.items[i].Find<UILabel>("ResourceLabel");
-                var label_x = uILabel.relativePosition.x;
-                uILabel.relativePosition = new Vector2(label_x, 34f);
-            }
-        }
-
-        private static int GetInputResourceCount(UniqueFactoryAI ai)
-        {
-            if (ai.m_inputResource1 == TransferManager.TransferReason.None)
-            {
-                return 0;
-            }
-            if (ai.m_inputResource2 == TransferManager.TransferReason.None)
-            {
-                return 1;
-            }
-            if (ai.m_inputResource3 == TransferManager.TransferReason.None)
-            {
-                return 2;
-            }
-            if (ai.m_inputResource4 == TransferManager.TransferReason.None)
-            {
-                return 3;
-            }
-            return 4;
-        }
-
     }
 }
